@@ -1,0 +1,16 @@
+extends: honghu_12_10.yaml
+data:
+  name: paviau
+  root: /data1/sunm35/PAPER_REPRO/data/HSI/salinas
+  cube: PaviaU.mat
+  gt: PaviaU_gt.mat
+  class_names: null
+  known_classes: [1, 2, 3, 4, 5]
+  unknown_classes: [6, 7, 8, 9]
+lmm:
+  backend: mock
+rl:
+  train_config: configs/salinas.yaml
+  checkpoint: outputs/paviau_rl/q_network.npz
+eval:
+  output_dir: outputs/paviau_aea

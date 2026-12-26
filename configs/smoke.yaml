@@ -1,0 +1,19 @@
+seed: 42
+data:
+  name: synthetic
+  labeled_per_class: 4
+  max_pool: 32
+model:
+  encoder: pca
+  embedding_dim: 16
+lmm:
+  backend: mock
+agent:
+  budget: 4
+  max_steps: 16
+rl:
+  episodes: 6
+eval:
+  seeds: [42]
+  budget_levels: [0, 2, 4]
+  output_dir: outputs/smoke

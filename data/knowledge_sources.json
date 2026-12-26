@@ -1,0 +1,153 @@
+{
+  "usgs_splib07a": {
+    "title": "USGS Spectral Library Version 7",
+    "authors": "Kokaly, R.F., et al.",
+    "year": 2017,
+    "venue": "U.S. Geological Survey Data Series 1035",
+    "doi": "10.3133/ds1035",
+    "url": "https://doi.org/10.3133/ds1035"
+  },
+  "cropspecpk": {
+    "title": "Development of a spectral library (CROPSPECPK) for major crops through spectroscopy modeling and in-situ spectrometer data",
+    "authors": "Raza, D., et al.",
+    "year": 2026,
+    "venue": "BMC Plant Biology",
+    "doi": "10.1186/s12870-026-08387-z",
+    "url": "https://doi.org/10.1186/s12870-026-08387-z"
+  },
+  "whu_hi": {
+    "title": "WHU-Hi: UAV-borne hyperspectral with high spatial resolution (H2) benchmark datasets and classifier for precise crop identification based on deep convolutional neural network with CRF",
+    "authors": "Zhong, Y., et al.",
+    "year": 2020,
+    "venue": "Remote Sensing of Environment, 250, 112012",
+    "doi": "10.1016/j.rse.2020.112012",
+    "url": "https://doi.org/10.1016/j.rse.2020.112012"
+  },
+  "fisher_1997": {
+    "title": "The pixel: a snare and a delusion",
+    "authors": "Fisher, P.",
+    "year": 1997,
+    "venue": "International Journal of Remote Sensing, 18(3), 679-685",
+    "doi": "10.1080/014311697219015",
+    "url": "https://doi.org/10.1080/014311697219015"
+  },
+  "schaepman_strub_2006": {
+    "title": "Reflectance quantities in optical remote sensing: definitions and case studies",
+    "authors": "Schaepman-Strub, G., et al.",
+    "year": 2006,
+    "venue": "Remote Sensing of Environment, 103(1), 27-42",
+    "doi": "10.1016/j.rse.2006.03.002",
+    "url": "https://doi.org/10.1016/j.rse.2006.03.002"
+  },
+  "horler_1983": {
+    "title": "The red edge of plant leaf reflectance",
+    "authors": "Horler, D.N.H., Dockray, M., Barber, J.",
+    "year": 1983,
+    "venue": "International Journal of Remote Sensing, 4(2), 273-288",
+    "doi": "10.1080/01431168308948546",
+    "url": "https://doi.org/10.1080/01431168308948546"
+  },
+  "huete_1988": {
+    "title": "A soil-adjusted vegetation index (SAVI)",
+    "authors": "Huete, A.R.",
+    "year": 1988,
+    "venue": "Remote Sensing of Environment, 25(3), 295-309",
+    "doi": "10.1016/0034-4257(88)90106-X",
+    "url": "https://doi.org/10.1016/0034-4257(88)90106-X"
+  },
+  "chander_2009": {
+    "title": "Summary of current radiometric calibration coefficients for Landsat MSS, TM, ETM+, and EO-1 ALI sensors",
+    "authors": "Chander, G., Markham, B.L., Helder, D.L.",
+    "year": 2009,
+    "venue": "Remote Sensing of Environment, 113(5), 893-903",
+    "doi": "10.1016/j.rse.2009.01.007",
+    "url": "https://doi.org/10.1016/j.rse.2009.01.007"
+  },
+  "gao_goetz_1990": {
+    "title": "Column atmospheric water vapor and vegetation liquid water retrievals from Airborne Imaging Spectrometer data",
+    "authors": "Gao, B.-C., Goetz, A.F.H.",
+    "year": 1990,
+    "venue": "Journal of Geophysical Research: Atmospheres, 95(D4), 3549-3564",
+    "doi": "10.1029/JD095iD04p03549",
+    "url": "https://doi.org/10.1029/JD095iD04p03549"
+  },
+  "fao56": {
+    "title": "Crop evapotranspiration: Guidelines for computing crop water requirements",
+    "authors": "Allen, R.G., Pereira, L.S., Raes, D., Smith, M.",
+    "year": 1998,
+    "venue": "FAO Irrigation and Drainage Paper 56, Rome",
+    "url": "https://www.fao.org/4/x0490e/x0490e00.htm"
+  },
+  "lindley_1956": {
+    "title": "On a measure of the information provided by an experiment",
+    "authors": "Lindley, D.V.",
+    "year": 1956,
+    "venue": "The Annals of Mathematical Statistics, 27(4), 986-1005",
+    "doi": "10.1214/aoms/1177728069",
+    "url": "https://doi.org/10.1214/aoms/1177728069"
+  },
+  "settles_2009": {
+    "title": "Active Learning Literature Survey",
+    "authors": "Settles, B.",
+    "year": 2009,
+    "venue": "Computer Sciences Technical Report 1648, University of Wisconsin-Madison",
+    "url": "https://research.cs.wisc.edu/techreports/2009/TR1648.pdf"
+  },
+  "buda_2018": {
+    "title": "A systematic study of the class imbalance problem in convolutional neural networks",
+    "authors": "Buda, M., Maki, A., Mazurowski, M.A.",
+    "year": 2018,
+    "venue": "Neural Networks, 106, 249-259",
+    "doi": "10.1016/j.neunet.2018.07.011",
+    "url": "https://doi.org/10.1016/j.neunet.2018.07.011"
+  },
+  "cgiar_crop_ontology": {
+    "title": "CGIAR Crop Ontology",
+    "authors": "Alliance Bioversity-CIAT / Crop Ontology community",
+    "year": 2026,
+    "venue": "Crop Ontology Curation Tool",
+    "url": "https://cropontology.org/",
+    "license": "CC BY 4.0",
+    "note": "Metadata and selected ontology RDF files (CO_348, CO_358, CO_321, CO_322) retrieved 2026-12-24; raw files in data/knowledge_base/raw/crop_ontology/.",
+    "ontologies": {
+      "CO_321": {
+        "title": "Wheat ontology",
+        "url": "https://cropontology.org/ontology/CO_321",
+        "rdf_url": "https://cropontology.org/ontology/CO_321/rdf"
+      },
+      "CO_322": {
+        "title": "Maize ontology",
+        "url": "https://cropontology.org/ontology/CO_322",
+        "rdf_url": "https://cropontology.org/ontology/CO_322/rdf"
+      },
+      "CO_348": {
+        "title": "Brassica ontology",
+        "url": "https://cropontology.org/ontology/CO_348",
+        "rdf_url": "https://cropontology.org/ontology/CO_348/rdf"
+      },
+      "CO_358": {
+        "title": "Cotton ontology",
+        "url": "https://cropontology.org/ontology/CO_358",
+        "rdf_url": "https://cropontology.org/ontology/CO_358/rdf"
+      }
+    }
+  },
+  "fao_crop_calendar": {
+    "title": "FAO Crop Calendar",
+    "authors": "Food and Agriculture Organization of the United Nations",
+    "year": 2026,
+    "venue": "FAO Crop Calendar platform",
+    "url": "https://cropcalendar.apps.fao.org/",
+    "note": "Crops and countries metadata retrieved 2026-12-24; the API country list does not include China, so it is only a semantic prior, not local ground truth. Raw files in data/knowledge_base/raw/fao_crop_calendar/."
+  },
+  "usda_plants": {
+    "title": "USDA PLANTS Database Complete Checklist",
+    "authors": "USDA NRCS National Plant Data Team",
+    "year": 2026,
+    "venue": "USDA PLANTS Database",
+    "url": "https://plants.usda.gov/",
+    "download_url": "https://plants.sc.egov.usda.gov/downloads",
+    "license": "PLANTS data not copyrighted; free for any use with citation",
+    "note": "Complete PLANTS Checklist retrieved 2026-12-25; full structured file data/knowledge_base/usda_plants_terms.jsonl."
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "version": "1.1",
+  "updated": "2026-12-24",
+  "knowledge_file": "knowledge_base.json",
+  "sources_file": "knowledge_sources.json",
+  "entry_count": 3440,
+  "curated_entries": 24,
+  "ontology_entries": 3416,
+  "ontology_entries_with_definition": 1827,
+  "ontology_entries_prompt_safe": 3416,
+  "ontology_counts": {
+    "CO_321": 1280,
+    "CO_322": 906,
+    "CO_348": 401,
+    "CO_358": 829
+  },
+  "sources": {
+    "cgiar_crop_ontology": {
+      "name": "CGIAR Crop Ontology",
+      "url": "https://cropontology.org/",
+      "license": "CC BY 4.0"
+    },
+    "fao_crop_calendar": {
+      "name": "FAO Crop Calendar",
+      "url": "https://cropcalendar.apps.fao.org/",
+      "note": "Country list returned by API does not include China; semantic prior only."
+    },
+    "usda_plants": {
+      "name": "USDA PLANTS",
+      "url": "https://plants.usda.gov/",
+      "download_url": "https://plants.sc.egov.usda.gov/downloads",
+      "status": "available; Complete PLANTS Checklist integrated"
+    }
+  },
+  "raw_sources": [
+    {
+      "path": "knowledge_base/raw/crop_ontology/CO_321.owl",
+      "bytes": 1409834,
+      "sha256": "59a19c07ea01bb1fb7f47c2dec5171e92511f877abe1c223d4e884fee25f6207"
+    },
+    {
+      "path": "knowledge_base/raw/crop_ontology/CO_322.owl",
+      "bytes": 953909,
+      "sha256": "5a9108f2f30c7069b787b9e34b567ae2ad42a70eff34dc877c50f4dc0663803f"
+    },
+    {
+      "path": "knowledge_base/raw/crop_ontology/CO_348.owl",
+      "bytes": 427040,
+      "sha256": "20c0eb38309b6eabec13db21072523598b9e68a1bc3fd9187988cf5dff2b9238"
+    },
+    {
+      "path": "knowledge_base/raw/crop_ontology/CO_358.owl",
+      "bytes": 823026,
+      "sha256": "62d6ee74e5658d948c1da259fb1410165361a34c4d2f2d2f2601cd860fcb5bd0"
+    },
+    {
+      "path": "knowledge_base/raw/crop_ontology/metadata.yaml",
+      "bytes": 29256,
+      "sha256": "db71803f6846f0c93914bee05318ff4073e55bb86b1c46e53792e4a959e6ccc6"
+    },
+    {
+      "path": "knowledge_base/raw/fao_crop_calendar/countries.json",
+      "bytes": 1783,
+      "sha256": "daef4be3c25d62b22a7c03c4434afc59806aace2ecb31a0e676500cfb835b0ab"
+    },
+    {
+      "path": "knowledge_base/raw/fao_crop_calendar/crops.json",
+      "bytes": 109053,
+      "sha256": "042999fd0623804bd43ad67a81b1d0ca09a8ce3696d97450c2a94ad20e9c0c0d"
+    },
+    {
+      "path": "knowledge_base/raw/usda_plants/Non_LichenFungi.txt",
+      "bytes": 63430,
+      "sha256": "7d3cd7dc7b03fa571d519cc6ae72fb2c0dff5dc2b4d8878ac2209bb4bf21b22e"
+    },
+    {
+      "path": "knowledge_base/raw/usda_plants/SOURCE.json",
+      "bytes": 752,
+      "sha256": "726111fa1d6126bc712703b0a0409b10a700486eaa6e1506ab59c8e3ba1dcb79"
+    },
+    {
+      "path": "knowledge_base/raw/usda_plants/plantlst.txt",
+      "bytes": 7038655,
+      "sha256": "2a08310dfc2fd33dd441e935ed169ab680bcea367e7bb5fb6c11d450d0c0d0bf"
+    }
+  ],
+  "usda_structured_file": {
+    "path": "knowledge_base/usda_plants_terms.jsonl",
+    "bytes": 44195993,
+    "entries": 93157,
+    "prompt_safe": 92975,
+    "unsafe": 182
+  }
+}

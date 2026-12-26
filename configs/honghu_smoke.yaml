@@ -1,0 +1,14 @@
+extends: honghu_12_10.yaml
+data:
+  max_pool: 96
+  labeled_per_class: 12
+model:
+  epochs: 2
+agent:
+  budget: 5
+  max_steps: 20
+  shortlist: 2
+eval:
+  seeds: [42]
+  budget_levels: [0, 5]
+  output_dir: outputs/honghu_smoke

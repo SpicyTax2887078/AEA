@@ -1,0 +1,3 @@
+data:
+  diagnostic_shift: true
+  region_method: grid

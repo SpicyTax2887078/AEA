@@ -1,0 +1,6 @@
+agent:
+  costs:
+    label: 1.0
+    relation: 1.0
+    attribute: 1.0
+    tool: 0.05

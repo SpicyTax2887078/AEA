@@ -1,0 +1,28 @@
+seed: 42
+data:
+  name: honghu
+  root: /data1/sunm35/PAPER_REPRO/data/HSI/honghu
+  cube: WHU-Hi-HongHu.bsq
+  gt: WHU-Hi-HongHu_gt.bsq
+  class_names: data/honghu_class_names.json
+  known_classes: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  unknown_classes: [13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
+  labeled_per_class: 50
+  region_size: 8
+  block_size: 24
+model:
+  encoder: spectral_cnn
+  embedding_dim: 128
+  device: cuda
+lmm:
+  backend: qwen2-vl-7b
+  hf_home: /data1/sunm35/depot/circle_data/hf_home
+agent:
+  budget: 40
+  max_steps: 200
+rl:
+  train_config: configs/salinas.yaml
+  checkpoint: outputs/honghu_rl/q_network.npz
+  episodes: 200
+eval:
+  output_dir: outputs/honghu_aea
