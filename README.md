@@ -91,6 +91,18 @@ ENVI 使用头文件中的行列、波段、数据类型、布局、字节序和
 
 重采样采用重叠范围内线性插值，记录读入错误、波长覆盖和 SAM / 欧氏 / 相关分数。只有与当前波长网格具有至少 70% 重叠的谱可参与排序。当前版本未用传感器响应函数卷积和冠层尺度校正。
 
+### 未知阈值自动校准
+
+`model.unknown_separation` 控制已知/未知分离方式：
+
+- `fixed`：使用 `model.unknown_threshold` 固定阈值；
+- `evt`：借鉴 ViSTA-RS，对已知类重构残差尾部拟合 Weibull 分布并推导阈值；
+- `prism` / `gmm`：借鉴 PRISM，对未标注池的 novelty 分布拟合二分量 GMM，在 known/unknown 后验边界处取阈值；
+- `auto`（默认）：池足够大且 GMM 分离有效时优先 GMM，否则回退 EVT，再回退固定阈值。
+
+相关参数：`evt_tail_quantile`、`evt_significance`、`gmm_min_pool`、`gmm_min_component_weight`、`gmm_min_gap`。
+每次运行会将实际使用的模式和阈值写入输出目录的 `calibration.json` 与 `summary.json`。
+
 ## 4. 输出与指标
 
 每轮保存 `config.json`、`provenance.json`、`trajectory.jsonl`、`summary.json`、`metrics.json`、类别记忆和分类图。启用 `--lmm-log` 时另存模型输入文本、图像尺寸、原始输出与耗时。分类图 NPZ 包括类别码和区域角色，见 `map_legend.json`。不在所选交互区域或有真值评测区域内的像元保留背景码。

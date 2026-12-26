@@ -53,8 +53,22 @@ class ModelConfig:
     clustering: str = "dpmeans"
     cluster_radius: float = 0.45
     unknown_threshold: float = 0.53
+    unknown_separation: str = "auto"
+    evt_tail_quantile: float = 0.9
+    evt_significance: float = 0.05
+    gmm_min_pool: int = 100
+    gmm_min_component_weight: float = 0.05
+    gmm_min_gap: float = 0.05
     cluster_k: int | None = None
     device: str = "cpu"
+
+    def __post_init__(self) -> None:
+        if self.unknown_separation not in {"fixed", "evt", "prism", "gmm", "auto"}:
+            raise ValueError("unknown_separation must be fixed, evt, prism, gmm or auto")
+        if not 0 < self.evt_tail_quantile < 1 or not 0 < self.evt_significance < 0.5:
+            raise ValueError("Invalid EVT calibration parameters")
+        if self.gmm_min_pool < 4 or self.gmm_min_component_weight <= 0 or self.gmm_min_gap < 0:
+            raise ValueError("Invalid PRISM GMM calibration parameters")
 
 
 @dataclass

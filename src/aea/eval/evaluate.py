@@ -1,7 +1,7 @@
 """Construct evaluation episodes while keeping holdout labels outside the policy."""
 
 import csv
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 import logging
@@ -23,6 +23,7 @@ from aea.evidence.tools import EvidenceTools
 from aea.lmm.client import QwenVLClient
 from aea.perception.autoencoder import Reconstruction
 from aea.perception.baselines import HyperCASRBaseline
+from aea.perception.calibration import calibrate_threshold
 from aea.perception.classifier import KnownClassifier
 from aea.perception.encoder import SpectralSpatialEncoder
 from aea.utils.io import write_json
@@ -51,6 +52,7 @@ class Prepared:
     names: dict
     attributes: dict
     source: str
+    calibration: dict | None = None
 
 
 def _read_mapping(path):
@@ -83,15 +85,26 @@ def prepare(config: Config, dataset: Dataset | None = None):
         values = encoder.transform([regs[i] for i in ids])
         by_id = dict(zip(ids,values))
         z = np.stack([by_id[i] for i in train])
-        detector = HyperCASRBaseline(KnownClassifier().fit(z,labels),Reconstruction().fit(z,labels),
+        reconstruction = Reconstruction().fit(z,labels)
+        detector = HyperCASRBaseline(KnownClassifier().fit(z,labels),reconstruction,
                                      config.model.unknown_threshold)
         pred,novelty,probabilities = detector.inspect(values)
+        pool_novelty = np.array([novelty[ids.index(i)] for i in dataset.unlabeled_pool])
+        threshold, calibration = calibrate_threshold(
+            config.model, reconstruction, z, labels, pool_novelty, seed=config.seed)
+        if calibration.get("applied"):
+            config.model.unknown_threshold = float(threshold)
+            detector = replace(detector, threshold=float(threshold))
+        calibration["pool_size"] = int(len(dataset.unlabeled_pool))
+        calibration["novelty_quantiles"] = [float(x) for x in np.quantile(pool_novelty, [0.1, 0.5, 0.9])] if len(pool_novelty) else []
+        LOGGER.info("Calibration mode=%s selected=%s threshold=%.4f", calibration.get("requested_mode"),
+                    calibration.get("selected_mode"), float(threshold))
     samples = {int(label):[regs[i].spectrum for i in train if dataset.known_labeled[i]==label] for label in np.unique(labels)}
     refs = {k:np.mean(v,axis=0) for k,v in samples.items()}
     return Prepared(dataset,encoder,detector,by_id,dict(zip(ids,map(int,pred))),dict(zip(ids,map(float,novelty))),
                     dict(zip(ids,probabilities)),refs,samples,SpectralLibrary(config.data.spectral_library,dataset.scene.wavelengths),
                     KnowledgeBase(config.data.knowledge_base),_read_mapping(config.data.class_names),
-                    _read_mapping(config.data.expert_attributes),scene_identity(config))
+                    _read_mapping(config.data.expert_attributes),scene_identity(config),calibration)
 
 
 def make_env(config, prepared, client, method="aea", reward=None):
@@ -153,6 +166,7 @@ def execute_run(config: Config, directory, method="aea", prepared=None, checkpoi
     write_json(output/"provenance.json",provenance())
     start = perf_counter()
     prepared = prepared or prepare(config)
+    write_json(output/"calibration.json", prepared.calibration or {})
     client = client or QwenVLClient(config.lmm,config.model.device)
     client.log_path = output/"lmm.jsonl" if config.lmm.log else None
     env = make_env(config,prepared,client,method=method)
@@ -183,6 +197,8 @@ def execute_run(config: Config, directory, method="aea", prepared=None, checkpoi
                                    names=prepared.names,suggestions=guesses,diagnostic_tags=dataset.diagnostic_tags,
                                    provenance=traceability)
     summary.update(total_runtime_seconds=perf_counter()-start, data=config.data.name, seed=config.seed,
+                   unknown_threshold=float(config.model.unknown_threshold),
+                   calibration=prepared.calibration or {},
                    available_library_spectra=len(prepared.library.entries), split_seed=config.data.seed
                    if config.data.seed is not None else config.seed)
     write_json(output/"summary.json",summary)
