@@ -45,7 +45,7 @@ export HF_HOME=/data1/sunm35/depot/circle_data/hf_home
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 .venv/bin/python scripts/prepare_data.py --config configs/honghu_12_10.yaml --out outputs/honghu_data
 bash scripts/run_smoke.sh configs/honghu_smoke.yaml --out outputs/honghu_mock
-bash scripts/run_smoke.sh configs/honghu_smoke.yaml --lmm-backend qwen2-vl-2b --strict-lmm --lmm-log --out outputs/honghu_qwen2b
+bash scripts/run_smoke.sh configs/honghu_smoke.yaml --lmm-backend qwen2-vl-7b --strict-lmm --lmm-log --out outputs/honghu_qwen7b
 bash scripts/run_baselines.sh configs/honghu_smoke.yaml --budgets 0 5 --out outputs/honghu_baselines
 bash scripts/run_aea.sh configs/honghu_smoke.yaml --lmm-backend qwen2-vl-7b --strict-lmm --lmm-log --out outputs/honghu_aea_small
 ```
