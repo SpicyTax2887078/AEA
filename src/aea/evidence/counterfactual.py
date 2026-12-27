@@ -27,15 +27,18 @@ class ConditionModel:
                   for label, values in training.items() for spectrum in values]
         self.threshold = float(np.clip(np.quantile(errors, .8), .04, .12)) if errors else .08
 
-    def test(self, spectrum: np.ndarray, label: int, factor: str) -> dict:
-        supported = {"illumination", "baseline"}
+    def supported_factors(self) -> tuple[str, ...]:
+        supported = ["illumination", "baseline"]
         if self.wavelengths is not None:
-            supported.add("sensor")
+            supported.append("sensor")
             if self.wavelengths[0] <= 690 and self.wavelengths[-1] >= 760:
-                supported.add("red_edge")
+                supported.append("red_edge")
             if self.wavelengths[0] <= 950 and self.wavelengths[-1] >= 975:
-                supported.add("water")
-        if label not in self.references or factor not in supported:
+                supported.append("water")
+        return tuple(supported)
+
+    def test(self, spectrum: np.ndarray, label: int, factor: str) -> dict:
+        if label not in self.references or factor not in self.supported_factors():
             return {"available": False, "reason": "Factor or known reference unsupported by current evidence"}
         reference = self.references[label]
         scale = max(np.linalg.norm(spectrum), 1e-8)

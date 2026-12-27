@@ -121,3 +121,16 @@ ENVI 使用头文件中的行列、波段、数据类型、布局、字节序和
 对照包括 HyperCASR-like、HSI-GCD-like、PRISM-like、AGCD-like、固定证据流程及 StitchedBaseline。后者的策略动作限定为挑选区域后问标签，配有相同的本地 LMM、谱工具、假设、记忆及独立样本选择 DQN。分别传入两个检查点才能比较两种 RL 动作空间。读不到真实场景故当前结果不能用于论文性能主张。
 
 实现范围、证据近似和基线边界见 `IMPLEMENTATION_NOTES.md`。本次实际命令、失败与负结果见 `RUN_LOG.md` 和 `outputs/verification/`。
+
+## 5. 聚类敏感性与采证诊断
+
+HongHu 12/10 配置启用保守候选簇合并。使用冻结感知的扫描脚本可比较新旧候选聚类，并报告阈值、候选数、实际分配簇数、拒识误差和半径稳定性。扫描不会运行 LMM 或专家，分配半径在各行保持固定。
+
+```bash
+python scripts/scan_clustering.py --config configs/honghu_12_10.yaml \
+  --compare-legacy --out outputs/honghu_sensitivity.csv
+```
+
+`summary.json` 补充按工具及专家询问类型的使用量、回答率、成本和初始簇数。`trajectory.jsonl` 补充启发式动作得分分项、预算及其他掩码原因。已有 `k_hat` 指标可与历史结果比较。`metrics.json` 另提供初始原始簇数和合并后的数目、检测工作点以及分场景覆盖率。用 `--override configs/ablations/diagnostic_mixture.yaml` 开启独立 grid 留出块的受控混合诊断。
+
+代码包附带类名表和既有实验的摘要。真实运行所需的 HongHu 影像、光谱库和完整知识库应使用原服务器路径或本地配置。详细变更、验证结果和限制见 [CHANGES.md](CHANGES.md)。

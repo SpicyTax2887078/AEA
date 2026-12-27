@@ -58,13 +58,24 @@ def evaluate_predictions(truth, preds, known_classes, *, predicted_k=None, names
             "naming_top3":float(np.mean([value<=3 for value in rank.values()])) if rank else None,
             "naming_evaluated_classes":len(rank),
             "false_new_class_rate":mean(novel_mask[nuisance]),
+            "false_new_known":mean(novel_mask[known]),
+            "false_discovery_region_rate":mean(known[novel_mask]),
+            "unknown_recall_by_class":{
+                int(label):mean(good[y == label]) for label in unknown_y
+            },
+            "novel_clusters_per_unknown_class":{
+                int(label):int(np.unique(pred[(y == label) & novel_mask]).size) for label in unknown_y
+            },
             "false_new_shift":mean(novel_mask[tags=="shift"]),
             "false_new_mixture":mean(novel_mask[tags=="mixture"]),
             "coverage":mean(~unresolved),
             "nuisance_coverage":mean((~unresolved)[nuisance]),
+            "shift_coverage":mean((~unresolved)[tags == "shift"]),
+            "mixture_coverage":mean((~unresolved)[tags == "mixture"]),
             "evidence_traceability":mean(np.array([bool((provenance or {}).get(i)) for i in ids])),
             "support":{"known":int(known.sum()),"unknown":int((~known).sum()),"nuisance":int(nuisance.sum()),
-                       "holdout_regions":len(ids)},
+                       "holdout_regions":len(ids), "shift":int((tags == "shift").sum()),
+                       "mixture":int((tags == "mixture").sum())},
             "matching_for_evaluation_only":assignments}
 
 
@@ -94,4 +105,19 @@ def detection_metrics(truth, scores, known_classes):
         "detection_auprc": float(average_precision_score(y, score)),
         "fpr95": fpr95,
         "unknown_recall_at_known_fpr_5": recall_at_fpr5,
+    }
+
+
+
+def threshold_metrics(truth, scores, known_classes, threshold):
+    """Report detector operating-point errors before any cluster assignment."""
+    known, unknown = [], []
+    for region, label in truth.items():
+        if region in scores:
+            target = known if label in known_classes else unknown
+            target.append(scores[region] >= threshold)
+    return {
+        "detector_known_fpr": float(np.mean(known)) if known else None,
+        "detector_unknown_recall": float(np.mean(unknown)) if unknown else None,
+        "detector_rejected_regions": int(sum(known) + sum(unknown)),
     }

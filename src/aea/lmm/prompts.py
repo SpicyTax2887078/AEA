@@ -12,21 +12,22 @@ def _messages(package: EvidencePackage, instruction: str, payload: dict) -> list
     return [{"role":"user", "content":content}]
 
 
-def build_hypothesis_prompt(evidence, known_class_names, memory):
+def build_hypothesis_prompt(evidence, known_class_names, memory, *, known_references=None,
+                            factors=(), allowed_actions=ACTIONS):
     request = (
-        "Reason from the supplied region evidence. Return a JSON array of competing hypotheses. "
-        "Each object must contain: region_id, hypothesis_type (known|new|shift|mixture|unresolved), "
-        "candidate_name (or null), rationale, evidence_ids (array of evidence/tool identifiers you used), "
-        "suggested_tools (array of allowed actions), confidence (0–1), and factor (optional: illumination, "
-        "baseline, water, red_edge, sensor).\n"
-        "If the evidence is ambiguous or weak, return at least two plausible competing hypotheses "
-        "(for example new vs shift vs mixture) and include one unresolved hypothesis rather than forcing "
-        "a single confident known label. For shift, specify the known class_name and factor; for mixture, "
-        "suggest test_mixture; for shift, suggest test_counterfactual. Describe how each suggested tool "
-        "distinguishes the alternatives. False-color channels are mappings, not true colors."
+        "Return one JSON array of competing explanations for this region. Each object contains "
+        "region_id, hypothesis_type (known|new|shift|mixture|unresolved), candidate_name (or null), "
+        "confidence (0–1), rationale, evidence_ids and suggested_tools. Cite only listed evidence IDs. "
+        "For ambiguous or rejected regions, give at least two distinct plausible types or use unresolved. "
+        "Use anonymous candidates when evidence is weak. For shift, use a known reference class_id, "
+        "a supported factor, and test_counterfactual. For a mixture use test_mixture; when two or more "
+        "specific endmembers are supported, include their distinct known class_ids, otherwise omit class_ids "
+        "to test the full endmember set. State which alternatives the action would distinguish. "
+        "False-color channels are mappings. A tool proposal is not a measured result."
     )
     return _messages(evidence, request, {"evidence": evidence.text, "known_classes": known_class_names,
-                                        "context": memory, "allowed_actions": ACTIONS})
+                                        "known_references": known_references or {}, "supported_factors": factors,
+                                        "context": memory, "allowed_actions": allowed_actions})
 
 
 def build_conflict_prompt(evidence, semantic_hypotheses, spectral_scores):

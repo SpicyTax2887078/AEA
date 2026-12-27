@@ -29,12 +29,15 @@ class Hypothesis:
     rationale: str = ""
     suggested_tools: tuple[str, ...] = ()
     factor: str | None = None
+    class_id: int | None = None
+    class_ids: tuple[int, ...] = ()
 
 
 @dataclass
 class HypothesisSet:
     region_id: int
     hypotheses: list[Hypothesis] = field(default_factory=list)
+    issues: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,8 @@ class Action:
     class_id: int | None = None
     cost: float = 0.
     suggested: float = 0.
+    class_ids: tuple[int, ...] = ()
 
     def key(self) -> tuple:
-        return self.type, self.region, self.other, self.factor, self.class_id
+        key = (self.type, self.region, self.other, self.factor, self.class_id)
+        return (*key, tuple(sorted(self.class_ids))) if self.class_ids else key

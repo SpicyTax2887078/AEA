@@ -1,0 +1,4 @@
+model:
+  cluster_merge_factor: 1.10
+  cluster_min_support: 2
+  cluster_assignment_radius: 0.765

@@ -55,9 +55,8 @@ class BeliefState:
             # material match mildly shifts belief away from "new".
             matches = obs.structured.get("matches", []) or []
             if matches:
-                best = min(float(m.get("sam", 1.0)) for m in matches)
-                coverage = max(float(m.get("coverage", 0.0)) for m in matches)
-                if best < .25 and coverage >= .7:
+                best = min(matches, key=lambda match: float(match.get("sam", 1.0)))
+                if float(best.get("sam", 1.0)) < .25 and float(best.get("coverage", 0.0)) >= .7:
                     changes[KINDS.index("known")] = 1.05
                     changes[KINDS.index("shift")] = 1.03
                     changes[KINDS.index("new")] = 0.95

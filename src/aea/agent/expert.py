@@ -63,8 +63,6 @@ class SimulatedExpert:
         if kind == "label":
             available = label is not None
             reason = None if available else "Region has no available annotation"
-            if available and cost > self.remaining + 1e-9:
-                return ExpertAnswer(kind, region, reason="Insufficient expert budget")
             charge = cost if (available or self.charge_unavailable_answers) else 0.0
             answer = ExpertAnswer(kind, region, label=label, name=self.__names.get(label), cost=charge,
                                   available=available, reason=reason)
@@ -72,8 +70,6 @@ class SimulatedExpert:
             relation = ("same" if label == other_label else "different") if label and other_label else None
             available = relation is not None
             reason = None if available else "Pair has incomplete annotation"
-            if available and cost > self.remaining + 1e-9:
-                return ExpertAnswer(kind, region, other, reason="Insufficient expert budget")
             charge = cost if (available or self.charge_unavailable_answers) else 0.0
             answer = ExpertAnswer(kind, region, other, relation=relation, cost=charge,
                                   available=available, reason=reason)
@@ -81,10 +77,10 @@ class SimulatedExpert:
             attributes = self.__attributes.get(label, {})
             available = bool(attributes)
             charge = cost if (available or self.charge_missing_attribute) else 0.0
-            if available and cost > self.remaining + 1e-9:
-                return ExpertAnswer(kind, region, reason="Insufficient expert budget")
             answer = ExpertAnswer(kind, region, attributes=attributes, cost=charge,
                                   available=available, reason=None if attributes else "No measured attributes")
+        if answer.cost > self.remaining + 1e-9:
+            return ExpertAnswer(kind, region, other, reason="Insufficient expert budget")
         self.attempts += 1
         if answer.available:
             self.valid_answers += 1

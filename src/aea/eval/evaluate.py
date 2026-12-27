@@ -30,7 +30,7 @@ from aea.utils.io import write_json
 from aea.utils.logging import provenance
 from aea.utils.seed import seed_everything
 from .leakage_check import verify_split
-from .metrics import detection_metrics, evaluate_predictions
+from .metrics import detection_metrics, evaluate_predictions, threshold_metrics
 
 LOGGER = logging.getLogger(__name__)
 METHODS = ("hypercasr","gcd","prism","agcd","stitched","fixed","aea")
@@ -96,6 +96,9 @@ def prepare(config: Config, dataset: Dataset | None = None):
         detector = replace(detector, threshold=float(threshold))
         calibration["effective_threshold"] = float(threshold)
         calibration["pool_size"] = int(len(dataset.unlabeled_pool))
+        calibration["pool_rejected_count"] = int(np.count_nonzero(pool_novelty >= threshold))
+        calibration["pool_rejected_rate"] = (calibration["pool_rejected_count"] / len(pool_novelty)
+                                             if len(pool_novelty) else None)
         calibration["novelty_quantiles"] = [float(x) for x in np.quantile(pool_novelty, [0.1, 0.5, 0.9])] if len(pool_novelty) else []
         LOGGER.info("Calibration mode=%s selected=%s threshold=%.4f", calibration.get("requested_mode"),
                     calibration.get("selected_mode"), float(threshold))
@@ -114,7 +117,7 @@ def make_env(config, prepared, client, method="aea", reward=None):
     scene = Scene(d.scene.cube,d.scene.wavelengths,d.scene.regions)
     tools = EvidenceTools(scene,d.training_ids,prepared.features,prepared.references,prepared.samples,
                           prepared.library,prepared.knowledge,config.agent.costs["tool"])
-    oracle = SimulatedExpert(d.oracle_truth,config.agent.budget,config.agent.costs,d.training_ids,prepared.names,
+    oracle = SimulatedExpert({**d.oracle_truth, **d.known_labeled},config.agent.budget,config.agent.costs,d.training_ids,prepared.names,
                              prepared.attributes,config.agent.charge_unavailable_attribute,
                              config.agent.charge_unavailable_answers,config.agent.max_empty_expert_queries)
     known_names = {i:prepared.names.get(i,f"class_{i:02}") for i in d.known_classes}
@@ -125,20 +128,29 @@ def make_env(config, prepared, client, method="aea", reward=None):
                        known_names=known_names,method=method,reward=reward,unknown_threshold=threshold)
 
 
-def _infer(env, prepared):
+def _encode_holdout(prepared):
     d = prepared.dataset
     z = prepared.encoder.transform([d.scene.regions[i] for i in d.test])
     label, novelty, _ = prepared.detector.inspect(z)
-    novel_keys = sorted(key for key in env.prototypes if key.startswith(("u:","e:")))
-    prototypes = np.stack([env.prototypes[key][0] for key in novel_keys]) if novel_keys else None
+    return z, label, novelty
+
+
+def _infer(env, prepared, holdout=None, prototype_map=None):
+    d = prepared.dataset
+    z, label, novelty = _encode_holdout(prepared) if holdout is None else holdout
+    bank = env.prototypes if prototype_map is None else prototype_map
+    novel_keys = sorted(key for key in bank if key.startswith(("u:", "e:")))
+    prototypes = np.stack([bank[key][0] for key in novel_keys]) if novel_keys else None
     predictions, evidence, novelty_by_id = {}, {}, {}
     threshold = env.unknown_threshold
+    cfg = env.config.model
+    assignment_radius = cfg.cluster_assignment_radius or cfg.cluster_radius * 1.7
     for at,i in enumerate(d.test):
         key = f"k:{label[at]}" if novelty[at] < threshold else "?"
         if novelty[at] >= threshold and prototypes is not None:
             distances = np.linalg.norm(prototypes-z[at],axis=1)
             nearest = int(distances.argmin())
-            if distances[nearest] <= env.config.model.cluster_radius*1.7:
+            if distances[nearest] <= assignment_radius:
                 key = novel_keys[nearest]
         predictions[i] = key
         novelty_by_id[i] = float(novelty[at])
@@ -188,9 +200,12 @@ def execute_run(config: Config, directory, method="aea", prepared=None, checkpoi
         policy = RLPolicy(policy_data,0.,config.seed)
     else:
         policy = policies[config.agent.policy]()
+    initial_prototypes = dict(env.prototypes)
     with threadpool_limits(limits=1):
         summary = run_episode(env,policy,output)
-        predictions, traceability, test_novelty = _infer(env,prepared)
+        holdout = _encode_holdout(prepared)
+        predictions, traceability, test_novelty = _infer(env, prepared, holdout)
+        initial_predictions, _, _ = _infer(env, prepared, holdout, initial_prototypes)
     guesses = {}
     for key,entry in env.memory.entries.items():
         guesses[key] = list(dict.fromkeys([name for name in [entry.candidate_name,*(
@@ -205,7 +220,20 @@ def execute_run(config: Config, directory, method="aea", prepared=None, checkpoi
     metrics["k_raw"] = len(prototype_keys)
     metrics["k_candidate"] = sum(key.startswith("u:") for key in prototype_keys)
     metrics["k_confirmed"] = sum(key.startswith("e:") for key in prototype_keys)
+    metrics["k_initial_raw"] = env.cluster_stats["raw_candidate_count"]
+    metrics["k_initial_refined"] = env.cluster_stats["retained_candidate_count"]
+    metrics["k_holdout_used"] = len({key for key in predictions.values() if key.startswith(("u:", "e:"))})
     metrics.update(detection_metrics(dataset.test_truth, test_novelty, dataset.known_classes))
+    metrics.update(threshold_metrics(dataset.test_truth, test_novelty, dataset.known_classes, env.unknown_threshold))
+    initial = evaluate_predictions(dataset.test_truth, initial_predictions, dataset.known_classes)
+    metrics["initial_discovery_rate"] = initial["discovery_rate"]
+    metrics["initial_unknown_acc"] = initial["unknown_acc"]
+    delta = metrics["discovery_count"] - initial["discovery_count"]
+    metrics["episode_discovery_count_delta"] = delta
+    metrics["episode_discovery_delta_per_expert_cost"] = delta / summary["expert_cost"] if summary["expert_cost"] else None
+    for key in ("tool_available_rate", "tool_assignment_change_rate", "tool_top_share",
+                "expert_answer_rate", "expert_budget_utilization", "expert_cost_per_valid_answer"):
+        metrics[key] = summary[key]
     summary.update(total_runtime_seconds=perf_counter()-start, data=config.data.name, seed=config.seed,
                    unknown_threshold=float(env.unknown_threshold),
                    calibration=prepared.calibration or {},

@@ -51,4 +51,11 @@ class EvidenceBuilder:
         if self.mode == "full":
             evidence.update(scores=scores, area=info["area"], neighbors=info["neighbors"],
                             retrieved_evidence=[pack_observation(item) for item in history[-4:]])
+        refs = {key: key for key in ("composites", "spectrum", "spectral_attributes", "scores")
+                if key in evidence}
+        for offset, item in enumerate(evidence.get("retrieved_evidence", [])):
+            token = f"observation:{max(0, len(history)-4)+offset}"
+            item["evidence_id"] = token
+            refs[token] = item["tool"]
+        evidence["evidence_ids"] = refs
         return EvidencePackage(evidence, inspected.images[:number_images])

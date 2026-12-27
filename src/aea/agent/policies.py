@@ -1,5 +1,7 @@
 """Policy implementations operating only on public environment state."""
 
+from dataclasses import asdict
+
 import numpy as np
 
 
@@ -13,56 +15,111 @@ class RandomPolicy:
 
 
 class HeuristicPolicy:
+    """Rank actions by a local approximation of expected evidence gain per cost."""
+
     def select(self, env, actions):
+        self.action_scores = [{"action": asdict(action), **self.score(env, action)} for action in actions]
+        index = max(range(len(actions)), key=lambda i: (
+            self.action_scores[i]["score"], actions[i].type == "stop",
+        ))
+        score = self.action_scores[index]
+        self.selection_reason = score["reason"]
+        return actions[index]
+
+    def score(self, env, action):
         cfg = env.config.agent
+        kind, region = action.type, action.region
+        if kind == "stop":
+            return {"score": cfg.min_evidence_score, "reason": "no_action_above_gain_floor"}
+        if env.method in {"agcd", "stitched"}:
+            return {"score": action.suggested, "reason": "baseline_sample_priority"}
 
-        def score(a):
-            if a.type == "stop":
-                return 0.
-            i = a.region
-            if env.method in {"agcd","stitched"}:
-                return a.suggested
-            h = env.belief.weights[i]
-            novelty = env.novelty[i]
-            uncertainty = 1.-float(max(h))
-            conflict = env.belief.get_conflict(i) if cfg.use_conflict else uncertainty
-            uncertainty_gain = (.18*conflict+.16*uncertainty+.10*novelty)
-            observations = len(env.history[i])
-            if a.type in {"label","relation","attribute"}:
-                support = [item for item in env.history[i] if item.available and item.tool in
-                           {"test_counterfactual","test_mixture","compare_spectra","search_spectral_library"}]
-                if a.type=="attribute" and (not a.suggested or not support):
-                    return -.1
-                remaining_conflict = cfg.use_conflict and conflict >= cfg.conflict_threshold
-                if remaining_conflict and observations < 2:
-                    return -.1
-                utility = {"label":.50,"relation":.63,"attribute":.18}[a.type]
-                if a.type == "relation" and a.other in env.memory.anchors:
-                    utility += .18
-                explained = any(item.structured.get("explained") for item in support)
-                if explained and not remaining_conflict:
-                    utility *= .65
-                priority = min(1.,.20+.52*bool(support)+.18*observations)
-                return (utility+.10*a.suggested+uncertainty_gain)*priority/np.sqrt(.45+a.cost)
-            # Score diagnostic tools by how much they can separate competing
-            # hypotheses, not by how confident the LMM is in a single label.
-            utilities = {"test_counterfactual":.34,"test_mixture":.32,"compare_spectra":.24,
-                         "search_spectral_library":.10,"retrieve_knowledge":.16,"inspect_neighbors":.18,
-                         "analyze_bands":.04,"inspect_region":.03,"extract_spectrum":.03,
-                         "split_cluster":.24,"merge_clusters":.36}
-            if a.type == "search_spectral_library" and any(
-                    item.tool == "search_spectral_library" and item.available for item in env.history[i]):
-                return -.1
-            return (utilities.get(a.type,.05)+uncertainty_gain+.06*a.suggested)/(
-                1.+.8*a.cost+.36*observations) - .035*observations
+        known, novel, shift, mixture, unresolved = env.belief.weights[region]
+        uncertainty = 1. - max(known, novel, shift, mixture, unresolved)
+        conflict = env.belief.get_conflict(region) if cfg.use_conflict else 0.
+        novelty = env.novelty[region]
+        history = env.history[region]
+        repeats = sum(item.tool == kind for item in history)
+        explained = any(item.available and item.structured.get("explained") for item in history)
+        target = env.memory.assignments[region]
+        supporting = [item for item in history if item.available and item.tool in {
+            "test_counterfactual", "test_mixture", "compare_spectra", "search_spectral_library",
+        }]
+        support = env.prototypes.get(target, (None, ()))[1]
+        concentration = 1.
+        coverage = 1.
+        readiness = 1.
+        rationale = kind
 
-        return max(actions,key=score)
+        if kind in {"label", "relation", "attribute"}:
+            gain = .42 + .28 * uncertainty + .28 * novelty
+            readiness = min(1., .32 + .42 * bool(supporting) + .18 * len(history))
+            if kind == "label":
+                gain *= 1. + min(.30, .06 * len(support))
+            elif kind == "relation":
+                confirmed = action.other in env.expert_annotated_regions
+                cross_group = target != env.memory.assignments[action.other]
+                gain *= (.70 + .25 * confirmed + .25 * cross_group)
+                readiness /= 1. + .50 * env.relation_empty_endpoints[action.other]
+            else:
+                readiness *= float(bool(action.suggested and supporting))
+            rationale = "resolve_label_or_constraint"
+        else:
+            # For a binary distinction, 4*p*q is largest when both alternatives are plausible.
+            shift_ambiguity = 4. * shift * (novel + unresolved)
+            mixture_ambiguity = 4. * mixture * (novel + unresolved)
+            gains = {
+                "test_counterfactual": .08 + .82 * shift_ambiguity,
+                "test_mixture": .08 + .82 * mixture_ambiguity,
+                "compare_spectra": .10 + .21 * uncertainty + .08 * bool(support),
+                "search_spectral_library": (.035 + .16 * novel) * bool(env.tools.library.entries),
+                "retrieve_knowledge": (.04 + .14 * conflict) * bool(env.tools.knowledge.entries),
+                "inspect_neighbors": .07 + .11 * uncertainty,
+                "analyze_bands": .05, "inspect_region": .04, "extract_spectrum": .04,
+                "split_cluster": .21, "merge_clusters": .36,
+            }
+            gain = gains[kind]
+            if kind in env.tools.registry:
+                concentration = 1. / (1. + 2.5 * env.recent_tools.count(kind) / max(4, len(env.recent_tools)))
+                if kind == "search_spectral_library":
+                    hits = sum(any(item.tool == kind for item in env.history[i]) for i in support)
+                    coverage = 1. / (1. + hits)
+            if env.config.agent.use_lmm and env.builder.mode in {
+                "full", "rgb_fc_spectrum_attrs", "rgb_fc_spectrum",
+            } and (kind in {"inspect_region", "extract_spectrum"} or (
+                    kind == "analyze_bands" and env.builder.mode != "rgb_fc_spectrum")):
+                readiness = .20
+                rationale = "already_in_observation"
+            if cfg.use_lmm and (kind == "inspect_region" or
+                                (kind == "inspect_neighbors" and env.builder.mode == "full")):
+                readiness = .20
+                rationale = "already_in_observation"
+        if explained and kind not in {"split_cluster", "merge_clusters"}:
+            readiness *= .50
+        repeat_discount = 1. / (1. + .24 * len(history) + 1.45 * repeats)
+        # A fixed decision overhead applies to free actions as well.
+        effective_cost = .65 + action.cost
+        recommendation = .035 * action.suggested if gain > 0. else 0.
+        result = ((gain + recommendation) * readiness * repeat_discount *
+                  concentration * coverage / effective_cost)
+        return {
+            "score": float(result), "reason": rationale, "gain": float(gain),
+            "recommendation": recommendation, "readiness": float(readiness),
+            "repeat_discount": repeat_discount, "recent_tool_discount": concentration,
+            "cluster_coverage_discount": coverage, "effective_cost": effective_cost,
+            "uncertainty": float(uncertainty), "conflict": float(conflict),
+        }
 
 
 class LMMPolicy(HeuristicPolicy):
     def select(self, env, actions):
         supported = [a for a in actions if a.suggested > 0]
-        return max(supported,key=lambda a:(a.suggested,-a.cost)) if supported else super().select(env,actions)
+        if not supported:
+            return super().select(env, actions)
+        self.action_scores = [{"action": asdict(a), "score": a.suggested, "tie_break_cost": a.cost,
+                               "reason": "lmm_recommendation"} for a in supported]
+        self.selection_reason = "lmm_recommendation"
+        return max(supported, key=lambda a: (a.suggested, -a.cost))
 
 
 class RLPolicy:

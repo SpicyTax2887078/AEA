@@ -1,5 +1,6 @@
 """Budgeted acquisition environment with masked candidate actions."""
 
+from collections import Counter, deque
 from dataclasses import asdict, dataclass
 from typing import Callable
 
@@ -11,7 +12,8 @@ from aea.evidence.evidence_builder import EvidenceBuilder
 from aea.evidence.tools import EvidenceTools, ToolResult
 from aea.lmm.parser import parse_hypotheses
 from aea.lmm.prompts import build_hypothesis_prompt
-from aea.perception.baselines import AGCDBaseline, HSIGCDBaseline, StitchedBaseline
+from aea.perception.baselines import AGCDBaseline, StitchedBaseline
+from aea.perception.clustering import candidate_partition
 from .belief import BeliefState
 from .expert import SimulatedExpert
 from .hypotheses import ACTIONS, KINDS, Action, Hypothesis, HypothesisSet
@@ -52,6 +54,19 @@ class EvidenceEnv:
         self.history = {i:[] for i in self.features}
         self.planned, self.evidence, self.done = {}, {}, set()
         self.executed = set()
+        self.rejected_actions = []
+        self.unavailable_expert_regions = set()
+        self.expert_relation_pairs = set()
+        self.relation_empty_endpoints = Counter()
+        self.expert_annotated_regions = set(self.initial_labels)
+        self.recent_tools = deque(maxlen=12)
+        self.tool_stats = {}
+        self.expert_stats = {}
+        self.expert_unavailable_reasons = Counter()
+        self.cluster_stats = {
+            "rejected_regions": 0, "raw_candidate_count": 0, "merged_candidate_count": 0,
+            "retained_candidate_count": 0, "unresolved_rejected_regions": 0, "candidate_sizes": [],
+        }
         self.t, self.tool_spend, self.tool_calls = 0, 0., 0
         self.prototypes = {}
         for i in self.features:
@@ -65,6 +80,7 @@ class EvidenceEnv:
             self.memory.assignments[i] = "?"
         if self.method != "hypercasr":
             self._cluster_candidates(rejected)
+        self.cluster_stats["detector_rejected_regions"] = len(rejected)
         self.refresh()
         return self.observe()
 
@@ -83,8 +99,10 @@ class EvidenceEnv:
             if not rejected:
                 return
             values = np.stack([self.features[i] for i in rejected])
-        estimator = HSIGCDBaseline(cfg.clustering,cfg.cluster_radius,cfg.cluster_k,self.config.seed)
-        labels,_,_ = estimator.discover(values)
+        labels, self.cluster_stats = candidate_partition(
+            values, cfg.clustering, cfg.cluster_radius, cfg.cluster_k, self.config.seed,
+            merge_factor=cfg.cluster_merge_factor, min_support=cfg.cluster_min_support,
+        )
         keys = {label:self.memory.new_id() for label in sorted(set(labels)-{-1})}
         for i,label in zip(rejected,labels):
             self.memory.assignments[i] = keys.get(label, "?")
@@ -97,9 +115,11 @@ class EvidenceEnv:
     def observe(self):
         remaining = self.expert.remaining
         total = max(self.expert.initial_budget,1.)
+        tool_budget = self.config.agent.tool_budget
         provisional = sum(key.startswith("u:") for key in self.prototypes)
         return {"step":self.t, "budget_remaining":remaining, "budget_fraction":remaining/total,
                 "tool_calls":self.tool_calls, "prototype_count":len(self.prototypes),
+                "tool_budget_remaining":max(0., tool_budget - self.tool_spend) if tool_budget is not None else None,
                 "candidate_count":provisional, "unresolved_fraction":sum(
                     self.memory.assignments[i]=="?" for i in self.pool)/max(1,len(self.pool)),
                 "anchored_regions":len(self.memory.anchors)-len(self.initial_labels),
@@ -107,6 +127,7 @@ class EvidenceEnv:
 
     def scores(self,i):
         return {"unknown":self.novelty[i], "known_candidate":self.predictions[i],
+                "unknown_threshold": self.unknown_threshold,
                 "uncertainty":1.-float(max(self.probabilities[i]))}
 
     def plan(self,i):
@@ -120,12 +141,27 @@ class EvidenceEnv:
                 history = []
             check_observation(package.text)
             self.evidence[i] = package.text
-            messages = build_hypothesis_prompt(package,list(self.known_names.values()),history)
-            hypotheses = parse_hypotheses(self.client.generate(messages),i)
+            factors = self.tools.conditions.supported_factors()
+            references = {label: self.known_names[label] for label in self.tools.references
+                          if label in self.known_names}
+            allowed = [kind for kind in ACTIONS if cfg.use_physics or
+                       kind not in {"test_mixture", "test_counterfactual"}]
+            messages = build_hypothesis_prompt(
+                package, list(self.known_names.values()), history, known_references=references,
+                factors=factors, allowed_actions=allowed,
+            )
+            hypotheses = parse_hypotheses(
+                self.client.generate(messages), i, known_ids=references, factors=factors,
+                evidence_ids=package.text["evidence_ids"],
+            )
+            if (len(hypotheses.hypotheses) == 1 and hypotheses.hypotheses[0].type != "unresolved"
+                    and self.novelty[i] >= self.unknown_threshold):
+                hypotheses.hypotheses.append(Hypothesis(i, "unresolved", confidence=.3, source="rule"))
         else:
             hypotheses = HypothesisSet(i,[
                 Hypothesis(i,"new",confidence=self.novelty[i],source="rule",suggested_tools=("label","compare_spectra")),
-                Hypothesis(i,"shift",confidence=.4,source="rule",suggested_tools=("test_counterfactual",),factor="illumination"),
+                Hypothesis(i,"shift",confidence=.4,source="rule",suggested_tools=("test_counterfactual",),
+                           factor="illumination",class_id=self.predictions[i]),
                 Hypothesis(i,"mixture",confidence=.3,source="rule",suggested_tools=("test_mixture",)),
             ])
         self.belief.update_semantic(hypotheses)
@@ -151,34 +187,97 @@ class EvidenceEnv:
     def _cost(self,kind):
         return float(self.config.agent.costs.get(kind,self.config.agent.costs["tool"] if kind in self.tools.registry else 0.))
 
-    def _legal(self, action):
-        if action.type == "stop":
-            return True
-        i,j,kind = action.region,action.other,action.type
-        if i not in self.history or action.key() in self.executed:
-            return False
-        if kind in {"label","relation","attribute"}:
-            if kind == "label" and i in self.memory.anchors:
-                return False
-            if self.config.agent.label_only and kind != "label":
-                return False
-            if action.cost > self.expert.remaining+1e-9 or (self.expert.remaining <= 0 and action.cost > 0):
-                return False
-            if kind == "relation" and (j not in self.history or i == j or
-                    (i in self.memory.anchors and j in self.memory.anchors) or
-                    frozenset((i,j)) in self.belief.relations):
-                return False
-        if kind in {"compare_spectra","merge_clusters"} and (j not in self.history or i == j):
-            return False
-        if kind in {"test_mixture","test_counterfactual"} and not self.config.agent.use_physics:
-            return False
-        return kind in ACTIONS
+    def _relation_neighbor(self, i):
+        if i in self.unavailable_expert_regions:
+            return None
+        candidates = [j for j in self.tools.inspect_neighbors(i).structured["embedding"]
+                      if self._rejection_reason(self._make("relation", i, j)) is None]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda j: (
+            j in self.expert_annotated_regions, -self.relation_empty_endpoints[j],
+            self.memory.assignments[i] != self.memory.assignments[j],
+        ))
 
-    def _make(self,kind,i,j=None,factor=None,suggested=0.,class_id=None):
+    def _rejection_reason(self, action):
+        if action.type == "stop":
+            return None
+        i, j, kind = action.region, action.other, action.type
+        if kind not in ACTIONS or i not in self.history:
+            return "unsupported_action_or_region"
+        if action.key() in self.executed:
+            return "already_executed"
+        if kind in {"label", "relation", "attribute"}:
+            if i in self.unavailable_expert_regions or (
+                    kind == "relation" and j in self.unavailable_expert_regions):
+                return "observed_unannotated_region"
+            if kind == "label" and i in self.memory.anchors:
+                return "already_anchored"
+            if self.config.agent.label_only and kind != "label":
+                return "label_only"
+            if self._cost(kind) > self.expert.remaining + 1e-9:
+                return "expert_budget"
+            if kind == "relation":
+                pair = frozenset((i, j))
+                if j not in self.history or i == j:
+                    return "no_eligible_relation_neighbor"
+                if (i in self.memory.anchors and j in self.memory.anchors) or pair in self.expert_relation_pairs:
+                    return "already_resolved_or_queried_pair"
+        if kind in {"compare_spectra", "merge_clusters"} and (j not in self.history or i == j):
+            return "no_eligible_comparison_neighbor"
+        if kind in self.tools.registry:
+            limit = self.config.agent.tool_budget
+            if limit is not None and self.tool_spend + self.tools.cost > limit + 1e-9:
+                return "tool_budget"
+        if kind in {"test_mixture", "test_counterfactual"} and not self.config.agent.use_physics:
+            return "physics_disabled"
+        if kind == "test_counterfactual" and (
+                action.class_id not in self.tools.references or
+                action.factor not in self.tools.conditions.supported_factors()):
+            return "unsupported_counterfactual_parameters"
+        if kind == "test_mixture" and action.class_ids and (
+                not 2 <= len(action.class_ids) <= 8 or
+                len(set(action.class_ids)) != len(action.class_ids) or
+                any(label not in self.tools.references for label in action.class_ids)):
+            return "unsupported_mixture_endmembers"
+        return None
+
+    def _legal(self, action):
+        return self._rejection_reason(action) is None
+
+    def _make(self,kind,i,j=None,factor=None,suggested=0.,class_id=None, class_ids=()):
         label = (class_id if class_id is not None else self.predictions[i]) if kind == "test_counterfactual" else None
-        return Action(kind,i,j,factor,label,self._cost(kind),suggested)
+        return Action(kind,i,j,factor,label,self._cost(kind),suggested,class_ids)
+
+    def _tool_action(self, kind, i, proposals, neighbor):
+        ranked = sorted((proposal for proposal in proposals if kind in proposal.suggested_tools),
+                        key=lambda proposal: proposal.confidence, reverse=True)
+        if kind == "test_counterfactual":
+            intended = next((p for p in ranked if p.class_id in self.tools.references and
+                             p.factor in self.tools.conditions.supported_factors()), None)
+            if intended is not None:
+                return self._make(kind, i, factor=intended.factor, class_id=intended.class_id,
+                                  suggested=intended.confidence)
+            return self._make(kind, i, factor="illumination")
+        if kind == "test_mixture":
+            intended = ranked[0] if ranked else None
+            return self._make(kind, i, class_ids=intended.class_ids if intended else (),
+                              suggested=intended.confidence if intended else 0.)
+        return self._make(kind, i, neighbor if kind == "compare_spectra" else None,
+                          suggested=ranked[0].confidence if ranked else 0.)
+
+    def _eligible(self, actions):
+        eligible = []
+        for action in actions:
+            reason = self._rejection_reason(action)
+            if reason is None:
+                eligible.append(action)
+            else:
+                self.rejected_actions.append({"action": asdict(action), "reason": reason})
+        return eligible
 
     def get_candidate_actions(self):
+        self.rejected_actions = []
         if self.method in {"hypercasr","gcd","prism"} or self.t >= self.config.agent.max_steps:
             return [Action("stop")]
         free = [i for i in self.pool if i not in self.memory.anchors]
@@ -188,7 +287,7 @@ class EvidenceEnv:
             prior = [answer.region for answer in self.expert.history if answer.type == "label"]
             chosen = strategy.select_samples(count,free,self.features,self.novelty,self.probabilities,prior)
             actions = [self._make("label",i,suggested=1/(1+rank)) for rank,i in enumerate(chosen)]
-            return [a for a in actions if self._legal(a)] or [Action("stop")]
+            return self._eligible(actions) or [Action("stop")]
         if not free:
             return [Action("stop")]
         # Retain a full candidate shortlist without executing model calls for every scene region.
@@ -204,14 +303,11 @@ class EvidenceEnv:
             proposals = self.plan(i).hypotheses
             confidence = {kind:max((hyp.confidence for hyp in proposals if kind in hyp.suggested_tools), default=0.)
                           for kind in ACTIONS}
-            factor = next((hyp.factor for hyp in sorted(proposals,key=lambda h:h.confidence,reverse=True)
-                           if hyp.factor),"illumination")
             j = self._neighbor(i)
-            for kind in self.tools.registry:
-                actions.append(self._make(kind,i,j if kind == "compare_spectra" else None,
-                                          factor if kind == "test_counterfactual" else None,confidence[kind]))
-            actions.extend(self._make(kind,i,j if kind == "relation" else None,suggested=confidence[kind])
-                           for kind in ("label","relation","attribute"))
+            relation_neighbor = self._relation_neighbor(i)
+            actions.extend(self._tool_action(kind, i, proposals, j) for kind in self.tools.registry)
+            actions.extend(self._make(kind, i, relation_neighbor if kind == "relation" else None,
+                                      suggested=confidence[kind]) for kind in ("label","relation","attribute"))
             target = self.memory.assignments[i]
             if j is not None and self.memory.assignments[j] != target and target.startswith("u:"):
                 evidence = next((x for x in self.history[i] if x.tool == "compare_spectra" and
@@ -222,7 +318,7 @@ class EvidenceEnv:
                             x.structured.get("explained") for x in self.history[i])
             if disputed and target.startswith("u:"):
                 actions.append(self._make("split_cluster",i,suggested=.45))
-        return [action for action in actions if self._legal(action)] + [Action("stop")]
+        return self._eligible(actions) + [Action("stop")]
 
     def action_vector(self,a):
         state = self.observe()
@@ -246,33 +342,68 @@ class EvidenceEnv:
     def _apply_tool(self,result):
         self.tool_calls += 1
         self.tool_spend += result.cost
+        self.recent_tools.append(result.tool)
+        stats = self.tool_stats.setdefault(result.tool, Counter())
+        stats["calls"] += 1
+        stats["available"] += int(result.available)
+        stats["cost"] += result.cost
         i = result.region_id
+        previous = self.memory.assignments[i]
         self.history[i].append(result)
         self.belief.update_with_tool(result)
         if self.config.lmm.input_mode == "full":
             self.planned.pop(i,None)
         if result.available and result.structured.get("explained") and i not in self.memory.anchors:
             if result.tool == "test_counterfactual":
-                self.memory.move({i},f"k:{self.predictions[i]}")
+                self.memory.move({i}, f"k:{result.structured['class_id']}")
             elif result.tool == "test_mixture":
                 self.memory.move({i},"?")
+        stats["changed_assignment"] += int(self.memory.assignments[i] != previous)
+
+    def _execute_tool(self, action):
+        params = {}
+        if action.type == "test_counterfactual":
+            params.update(class_id=action.class_id, factor=action.factor)
+        elif action.type == "compare_spectra":
+            params["other"] = action.other
+        elif action.type == "test_mixture" and action.class_ids:
+            params["class_ids"] = action.class_ids
+        return self.tools.execute(action.type, action.region, **params)
+
+    def _remember_expert_answer(self, answer):
+        i, j = answer.region, answer.other
+        stats = self.expert_stats.setdefault(answer.type, Counter())
+        stats["attempts"] += 1
+        stats["available"] += int(answer.available)
+        stats["cost"] += answer.cost
+        if not answer.available:
+            self.expert_unavailable_reasons[answer.reason or "unknown"] += 1
+        if answer.type == "relation":
+            self.expert_relation_pairs.add(frozenset((i, j)))
+        if answer.available and answer.type in {"label", "relation"}:
+            self.expert_annotated_regions.add(i)
+            if j is not None:
+                self.expert_annotated_regions.add(j)
+        elif answer.reason == "Region has no available annotation":
+            self.unavailable_expert_regions.add(i)
+        elif answer.reason == "Pair has incomplete annotation":
+            endpoints = {i, j} - self.expert_annotated_regions
+            self.relation_empty_endpoints.update(endpoints)
+            if len(endpoints) == 1:
+                self.unavailable_expert_regions.update(endpoints)
 
     def _stitched_inspection(self,i):
         hypotheses = self.plan(i).hypotheses
         kinds = ("test_mixture","test_counterfactual","search_spectral_library","compare_spectra","retrieve_knowledge")
         ranked = sorted(kinds,key=lambda kind:max((h.confidence for h in hypotheses if kind in h.suggested_tools),default=0.),
                         reverse=True)
-        factor = next((h.factor for h in hypotheses if h.factor),"illumination")
         used = []
         for kind in ranked:
-            a = self._make(kind,i,self._neighbor(i) if kind=="compare_spectra" else None,
-                           factor=factor if kind=="test_counterfactual" else None)
+            a = self._tool_action(kind, i, hypotheses, self._neighbor(i) if kind == "compare_spectra" else None)
             if not self._legal(a):
                 continue
             self.executed.add(a.key())
-            params = {"class_id":a.class_id,"factor":a.factor} if a.factor else (
-                {"other":a.other} if a.type == "compare_spectra" else {})
-            evidence = self.tools.execute(kind,i,**params)
+            evidence = self._execute_tool(a)
             self._apply_tool(evidence)
             used.append(evidence.serializable())
             if len(used) == 3:
@@ -294,7 +425,11 @@ class EvidenceEnv:
                 before = self.tool_spend
                 stitched_tools = self._stitched_inspection(i)
                 tool_cost = self.tool_spend-before
+            previous_assignments = dict(self.memory.assignments)
+            previous_anchor_count = len(self.memory.anchors)
+            previous_relation_count = len(self.belief.relations)
             answer = self.expert.query(kind,i,j)
+            self._remember_expert_answer(answer)
             expert_cost = answer.cost
             self.belief.update_with_expert(answer,set(self.initial_labels.values()))
             self.memory.expert_update(answer)
@@ -303,18 +438,21 @@ class EvidenceEnv:
             self.done.add(i)
             outcome = asdict(answer)
             outcome["stable_alignment"] = alignment
+            changed_regions = sum(value != previous_assignments[region]
+                                  for region, value in self.memory.assignments.items())
+            outcome["state_changes"] = {
+                "regions_reassigned": changed_regions,
+                "new_anchors": len(self.memory.anchors) - previous_anchor_count,
+                "new_relations": len(self.belief.relations) - previous_relation_count,
+            }
+            self.expert_stats[kind].update(outcome["state_changes"])
             outcome["question"] = {"label":f"What is the class of region {i}?",
                                    "relation":f"Do regions {i} and {j} represent the same class?",
                                    "attribute":f"Which measured diagnostic attributes are available for region {i}?"}[kind]
             if self.method == "stitched":
                 outcome["fixed_selection_tools"] = stitched_tools
         elif kind in self.tools.registry:
-            params = {}
-            if kind == "test_counterfactual":
-                params.update(class_id=action.class_id,factor=action.factor)
-            if kind == "compare_spectra":
-                params["other"] = j
-            result = self.tools.execute(kind,i,**params)
+            result = self._execute_tool(action)
             self._apply_tool(result)
             tool_cost = result.cost
             outcome = result.serializable()

@@ -151,8 +151,15 @@ class EvidenceTools:
         return ToolResult("compare_spectra", i, structured={**compare(a,b), "other": other, "peak_band": peak,
                           "peak_nm": float(wave[peak]) if wave is not None else None})
 
-    def test_mixture(self, i):
-        obs = test_mixture(self.regions[i].spectrum, self.endmembers)
+    def test_mixture(self, i, class_ids=()):
+        if class_ids:
+            keys = [f"known:{label}" for label in class_ids]
+            if len(set(keys)) < 2 or any(key not in self.endmembers for key in keys):
+                return ToolResult("test_mixture", i, available=False, error="Invalid mixture endmembers")
+            endmembers = {key: self.endmembers[key] for key in keys}
+        else:
+            endmembers = self.endmembers
+        obs = test_mixture(self.regions[i].spectrum, endmembers)
         return ToolResult("test_mixture", i, structured=obs, available=obs["available"], error=obs.get("reason"))
 
     def test_counterfactual(self, i, class_id, factor="illumination"):

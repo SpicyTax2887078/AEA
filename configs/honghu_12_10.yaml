@@ -1,3 +1,4 @@
+extends: ablations/cluster_refinement.yaml
 seed: 42
 data:
   name: honghu

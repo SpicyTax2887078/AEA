@@ -64,7 +64,9 @@ class QwenVLClient:
                 ("unresolved", .15, ["inspect_region"], None)]
         return json.dumps([{"region_id":i,"hypothesis_type":kind,"confidence":confidence,
                             "candidate_name":None,"rationale":"deterministic mock planning proposal",
-                            "suggested_tools":tools,"factor":factor} for kind,confidence,tools,factor in rows])
+                            "suggested_tools":tools,"factor":factor,
+                            "class_id":evidence.get("scores", {}).get("known_candidate") if kind=="shift" else None}
+                           for kind,confidence,tools,factor in rows])
 
     def generate(self, messages, max_new_tokens=None, temperature=None):
         start = perf_counter()

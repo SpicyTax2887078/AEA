@@ -118,19 +118,31 @@ def load_dataset(config: SplitConfig, seed: int) -> Dataset:
     diagnostic = {}
     if tags is not None:
         diagnostic = {i: str(tags.ravel()[scene.regions[i].indices[0]]) for i in test}
-    elif config.diagnostic_shift:
+    elif config.diagnostic_shift or config.diagnostic_mixture:
         from aea.evidence.counterfactual import apply_factor
-        patched = cube.copy()
-        for i in test:
-            if mode[i] not in config.known_classes:
-                continue
-            region = scene.regions[i]
-            yy, xx = np.unravel_index(region.indices, truth.shape)
-            factor = ("illumination", "baseline")[i % 2]
-            patched[yy, xx] = apply_factor(patched[yy, xx], wavelengths, factor, (-.23, -.04)[i % 2])
-            diagnostic[i] = "shift"
-        scene = Scene(patched, wavelengths, segment(patched, config.block_size, config.region_size, config.region_method))
         if config.region_method != "grid":
             raise ValueError("Controlled perturbation requires fixed grid segmentation")
+        patched = cube.copy()
+        references = {}
+        if config.diagnostic_mixture:
+            for label in config.known_classes:
+                spectra = [scene.regions[i].spectrum for i, value in known_labeled.items() if value == label]
+                references[label] = np.mean(spectra, axis=0)
+            if len(references) < 2:
+                raise ValueError("Controlled mixture requires at least two known classes")
+        known_test = [i for i in test if mode[i] in config.known_classes]
+        for offset, i in enumerate(known_test):
+            region = scene.regions[i]
+            yy, xx = np.unravel_index(region.indices, truth.shape)
+            if config.diagnostic_mixture and (not config.diagnostic_shift or offset % 2 == 1):
+                alternatives = sorted(set(references) - {mode[i]})
+                other = alternatives[offset % len(alternatives)]
+                patched[yy, xx] = .68 * cube[yy, xx] + .32 * references[other]
+                diagnostic[i] = "mixture"
+            else:
+                factor = ("illumination", "baseline")[i % 2]
+                patched[yy, xx] = apply_factor(cube[yy, xx], wavelengths, factor, (-.23, -.04)[i % 2])
+                diagnostic[i] = "shift"
+        scene = Scene(patched, wavelengths, segment(patched, config.block_size, config.region_size, config.region_method))
     return Dataset(scene, known_labeled, pool, test, {i: mode[i] for i in pool if i in mode},
                    {i: mode[i] for i in test}, diagnostic, frozenset(config.known_classes))

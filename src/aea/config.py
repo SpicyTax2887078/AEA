@@ -28,6 +28,7 @@ class SplitConfig:
     expert_attributes: str | None = None
     diagnostic_shift: bool = False
     wavelengths_nm: list[float] | None = None
+    diagnostic_mixture: bool = False
 
     def __post_init__(self) -> None:
         known, unknown = set(self.known_classes), set(self.unknown_classes)
@@ -61,8 +62,15 @@ class ModelConfig:
     gmm_min_gap: float = 0.05
     cluster_k: int | None = None
     device: str = "cpu"
+    cluster_merge_factor: float = 0.0
+    cluster_min_support: int = 1
+    cluster_assignment_radius: float | None = None
 
     def __post_init__(self) -> None:
+        if not 0 <= self.cluster_merge_factor < float("inf") or self.cluster_min_support < 1:
+            raise ValueError("Invalid candidate cluster refinement parameters")
+        if self.cluster_assignment_radius is not None and not 0 < self.cluster_assignment_radius < float("inf"):
+            raise ValueError("cluster_assignment_radius must be finite and positive")
         if self.unknown_separation not in {"fixed", "evt", "prism", "gmm", "auto"}:
             raise ValueError("unknown_separation must be fixed, evt, prism, gmm or auto")
         if not 0 < self.evt_tail_quantile < 1 or not 0 < self.evt_significance < 0.5:
@@ -101,10 +109,16 @@ class AgentConfig:
     charge_unavailable_answers: bool = False
     max_empty_expert_queries: int = 20
     min_new_support: int = 2
+    min_evidence_score: float = 0.10
+    tool_budget: float | None = None
 
     def __post_init__(self) -> None:
         if self.budget < 0 or self.max_steps < 0 or self.shortlist < 1 or self.min_new_support < 1:
             raise ValueError("Invalid budget or episode size")
+        if not 0 <= self.min_evidence_score < float("inf"):
+            raise ValueError("min_evidence_score must be finite and nonnegative")
+        if self.tool_budget is not None and not 0 <= self.tool_budget < float("inf"):
+            raise ValueError("tool_budget must be finite and nonnegative")
         if self.max_empty_expert_queries < 0:
             raise ValueError("max_empty_expert_queries must be nonnegative")
         if set(self.costs) != {"label", "relation", "attribute", "tool"}:
