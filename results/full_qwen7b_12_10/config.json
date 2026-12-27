@@ -1,0 +1,127 @@
+{
+  "project": "aea_hsi",
+  "seed": 42,
+  "data": {
+    "name": "honghu",
+    "root": "/data1/sunm35/PAPER_REPRO/data/HSI/honghu",
+    "cube": "WHU-Hi-HongHu.bsq",
+    "gt": "WHU-Hi-HongHu_gt.bsq",
+    "known_classes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ],
+    "unknown_classes": [
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "labeled_per_class": 50,
+    "unlabeled_ratio": 0.7,
+    "seed": null,
+    "region_method": "grid",
+    "region_size": 8,
+    "block_size": 24,
+    "max_pool": null,
+    "pca_dim": 24,
+    "spectral_library": "data/spectral_library",
+    "knowledge_base": "data/knowledge_base.json",
+    "class_names": "data/honghu_class_names.json",
+    "expert_attributes": null,
+    "diagnostic_shift": false,
+    "wavelengths_nm": null
+  },
+  "model": {
+    "encoder": "spectral_cnn",
+    "embedding_dim": 128,
+    "epochs": 30,
+    "batch_size": 64,
+    "lr": 0.001,
+    "clustering": "dpmeans",
+    "cluster_radius": 0.45,
+    "unknown_threshold": 0.53,
+    "unknown_separation": "auto",
+    "evt_tail_quantile": 0.9,
+    "evt_significance": 0.05,
+    "gmm_min_pool": 100,
+    "gmm_min_component_weight": 0.05,
+    "gmm_min_gap": 0.05,
+    "cluster_k": null,
+    "device": "cuda"
+  },
+  "lmm": {
+    "backend": "qwen2-vl-7b",
+    "hf_home": "/data1/sunm35/depot/circle_data/hf_home",
+    "max_new_tokens": 512,
+    "temperature": 0.0,
+    "fallback": false,
+    "input_mode": "full",
+    "log": true
+  },
+  "agent": {
+    "budget": 40,
+    "costs": {
+      "label": 1.0,
+      "relation": 2.0,
+      "attribute": 1.0,
+      "tool": 0.05
+    },
+    "policy": "heuristic",
+    "conflict_threshold": 0.5,
+    "max_steps": 200,
+    "shortlist": 4,
+    "use_lmm": true,
+    "use_conflict": true,
+    "use_physics": true,
+    "use_memory": true,
+    "label_only": false,
+    "charge_unavailable_attribute": false,
+    "min_new_support": 2
+  },
+  "rl": {
+    "episodes": 200,
+    "gamma": 0.95,
+    "lr": 0.001,
+    "epsilon": 0.15,
+    "train_config": "configs/salinas.yaml",
+    "checkpoint": "outputs/honghu_rl/q_network.npz",
+    "reward_weights": {
+      "discovery": 1.0,
+      "cluster": 0.5,
+      "semantic": 0.25,
+      "known": 0.5,
+      "expert": 0.04,
+      "tool": 0.02
+    }
+  },
+  "eval": {
+    "seeds": [
+      42
+    ],
+    "budget_levels": [
+      0,
+      5,
+      10,
+      20,
+      40,
+      80
+    ],
+    "output_dir": "outputs/honghu_aea"
+  }
+}

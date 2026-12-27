@@ -1,0 +1,37 @@
+{
+  "known_acc": 0.6936989498249708,
+  "unknown_acc": 0.2639751552795031,
+  "all_acc": 0.6257367387033399,
+  "nmi": 0.5669970505055063,
+  "ari": 0.22158385132913963,
+  "novelty_f1": 0.47914645974781767,
+  "k_hat": 100,
+  "k_true": 10,
+  "k_error": 90,
+  "discovery_count": 2,
+  "discovery_rate": 0.2,
+  "naming_top1": 0.0,
+  "naming_top3": 0.0,
+  "naming_evaluated_classes": 7,
+  "false_new_class_rate": null,
+  "false_new_shift": null,
+  "false_new_mixture": null,
+  "coverage": 1.0,
+  "nuisance_coverage": null,
+  "evidence_traceability": 1.0,
+  "support": {
+    "known": 1714,
+    "unknown": 322,
+    "nuisance": 0,
+    "holdout_regions": 2036
+  },
+  "matching_for_evaluation_only": {
+    "u:14": 22,
+    "u:29": 16,
+    "u:62": 19,
+    "u:67": 14,
+    "u:69": 20,
+    "u:78": 15,
+    "u:85": 13
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "requested_mode": "auto",
+  "fixed_threshold": 0.53,
+  "seed": 42,
+  "applied": true,
+  "threshold": 0.365745281936813,
+  "prism": {
+    "method": "prism_gmm",
+    "n_pool": 4344,
+    "means": [
+      0.2636729759636921,
+      0.44751094957373205
+    ],
+    "weights": [
+      0.5795614361022312,
+      0.4204385638977688
+    ],
+    "known_component": 0,
+    "unknown_component": 1,
+    "gap": 0.18383797361003995,
+    "threshold": 0.365745281936813
+  },
+  "selected_mode": "prism_gmm",
+  "pool_size": 4344,
+  "novelty_quantiles": [
+    0.19036444127559662,
+    0.32977916300296783,
+    0.506912636756897
+  ]
+}
