@@ -50,6 +50,17 @@ class BeliefState:
         elif obs.tool == "compare_spectra" and obs.structured["sam"] < .12:
             changes[KINDS.index("known")] = 1.20
             changes[KINDS.index("shift")] = 1.15
+        elif obs.tool == "search_spectral_library":
+            # Library matches are weak evidence: only a close, well-covered
+            # material match mildly shifts belief away from "new".
+            matches = obs.structured.get("matches", []) or []
+            if matches:
+                best = min(float(m.get("sam", 1.0)) for m in matches)
+                coverage = max(float(m.get("coverage", 0.0)) for m in matches)
+                if best < .25 and coverage >= .7:
+                    changes[KINDS.index("known")] = 1.05
+                    changes[KINDS.index("shift")] = 1.03
+                    changes[KINDS.index("new")] = 0.95
         self.spectral[i] = distribution(self.spectral[i]*changes)
         self.weights[i] = (.78*self.spectral[i]+.22*self.semantic[i] if i in self.semantic else self.spectral[i].copy())
 

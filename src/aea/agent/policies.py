@@ -43,12 +43,17 @@ class HeuristicPolicy:
                 if explained and not remaining_conflict:
                     utility *= .65
                 priority = min(1.,.20+.52*bool(support)+.18*observations)
-                return (utility+.16*a.suggested+uncertainty_gain)*priority/np.sqrt(.45+a.cost)
-            utilities = {"test_counterfactual":.26,"test_mixture":.24,"compare_spectra":.19,
-                         "search_spectral_library":.18,"retrieve_knowledge":.13,"inspect_neighbors":.14,
-                         "analyze_bands":.14,"inspect_region":.11,"extract_spectrum":.10,
-                         "split_cluster":.21,"merge_clusters":.35}
-            return (utilities.get(a.type,.05)+uncertainty_gain+.16*a.suggested)/(
+                return (utility+.10*a.suggested+uncertainty_gain)*priority/np.sqrt(.45+a.cost)
+            # Score diagnostic tools by how much they can separate competing
+            # hypotheses, not by how confident the LMM is in a single label.
+            utilities = {"test_counterfactual":.34,"test_mixture":.32,"compare_spectra":.24,
+                         "search_spectral_library":.10,"retrieve_knowledge":.16,"inspect_neighbors":.18,
+                         "analyze_bands":.04,"inspect_region":.03,"extract_spectrum":.03,
+                         "split_cluster":.24,"merge_clusters":.36}
+            if a.type == "search_spectral_library" and any(
+                    item.tool == "search_spectral_library" and item.available for item in env.history[i]):
+                return -.1
+            return (utilities.get(a.type,.05)+uncertainty_gain+.06*a.suggested)/(
                 1.+.8*a.cost+.36*observations) - .035*observations
 
         return max(actions,key=score)

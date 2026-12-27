@@ -98,11 +98,15 @@ class AgentConfig:
     use_memory: bool = True
     label_only: bool = False
     charge_unavailable_attribute: bool = False
+    charge_unavailable_answers: bool = False
+    max_empty_expert_queries: int = 20
     min_new_support: int = 2
 
     def __post_init__(self) -> None:
         if self.budget < 0 or self.max_steps < 0 or self.shortlist < 1 or self.min_new_support < 1:
             raise ValueError("Invalid budget or episode size")
+        if self.max_empty_expert_queries < 0:
+            raise ValueError("max_empty_expert_queries must be nonnegative")
         if set(self.costs) != {"label", "relation", "attribute", "tool"}:
             raise ValueError("Expected costs for label, relation, attribute and tool")
         if any(not 0 <= x < float("inf") for x in self.costs.values()):

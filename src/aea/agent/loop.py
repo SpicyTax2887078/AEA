@@ -33,6 +33,11 @@ def run_episode(env, policy, directory):
     summary = {**env.observe(),"requested_backend":env.config.lmm.backend,"effective_backend":env.client.backend,
                "backend_failures":env.client.failures,"tool_cost":env.tool_spend,
                "expert_cost":env.expert.initial_budget-env.expert.remaining,"expert_queries":len(env.expert.history),
+               "expert_attempts":getattr(env.expert,"attempts",len(env.expert.history)),
+               "expert_empty_queries":getattr(env.expert,"empty_answers",0),
+               "expert_valid_queries":getattr(env.expert,"valid_answers",0),
+               "expert_charged_cost":getattr(env.expert,"charged_cost",env.expert.initial_budget-env.expert.remaining),
+               "expert_empty_cost_saved":getattr(env.expert,"empty_cost_saved",0.0),
                "runtime":perf_counter()-start,"method":env.method}
     write_json(directory/"summary.json",summary)
     write_json(directory/"category_memory.json",env.memory.entries)

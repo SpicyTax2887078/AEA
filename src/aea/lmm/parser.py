@@ -37,8 +37,14 @@ def parse_hypotheses(text: str, region: int) -> HypothesisSet:
             if not isinstance(actions, list):
                 actions = []
             name = row.get("candidate_name")
+            evidence_ids = row.get("evidence_ids", row.get("evidence", []))
+            if not isinstance(evidence_ids, list):
+                evidence_ids = []
+            evidence_ids = tuple(str(item)[:80] for item in evidence_ids[:12])
             hypothesis = Hypothesis(region, kind, name[:120] if isinstance(name, str) else None,
-                                    min(1.,max(0.,confidence)), rationale=str(row.get("rationale",""))[:500],
+                                    min(1.,max(0.,confidence)),
+                                    evidence=evidence_ids,
+                                    rationale=str(row.get("rationale",""))[:500],
                                     suggested_tools=tuple(tool for tool in actions if tool in ACTIONS),
                                     factor=row.get("factor") if row.get("factor") in
                                     ("illumination","baseline","water","red_edge","sensor") else None)

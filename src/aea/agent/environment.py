@@ -31,12 +31,13 @@ class EvidenceEnv:
     def __init__(self, config: Config, *, initial_labels: dict, pool: list[int],
                  features: dict, known_predictions: dict, novelty: dict, probabilities: dict,
                  tools: EvidenceTools, expert: SimulatedExpert, client, known_names: dict,
-                 method="aea", reward: Callable | None = None):
+                 method="aea", reward: Callable | None = None, unknown_threshold: float | None = None):
         self.config = PolicyConfig(config.seed,config.agent,config.model,config.lmm,dict(config.rl.reward_weights))
         self.pool, self.features = pool, features
         self.predictions, self.novelty, self.probabilities = known_predictions, novelty, probabilities
         self.tools, self.expert, self.client, self.known_names = tools, expert, client, known_names
         self.initial_labels, self.method, self.reward = initial_labels, method, reward
+        self.unknown_threshold = float(unknown_threshold if unknown_threshold is not None else config.model.unknown_threshold)
         self.builder = EvidenceBuilder(tools, config.lmm.input_mode)
         self.reset()
 
@@ -59,7 +60,7 @@ class EvidenceEnv:
             if i in self.initial_labels:
                 self.belief.weights[i] = np.eye(len(KINDS))[0]
                 self.belief.sources[i].append("initial_label")
-        rejected = [i for i in self.pool if self.novelty[i] >= self.config.model.unknown_threshold]
+        rejected = [i for i in self.pool if self.novelty[i] >= self.unknown_threshold]
         for i in rejected:
             self.memory.assignments[i] = "?"
         if self.method != "hypercasr":
@@ -74,7 +75,7 @@ class EvidenceEnv:
         cfg = self.config.model
         if self.method == "prism":
             # Lightweight stability proxy: tighter novelty, cosine distance and stable known anchors.
-            cutoff = min(.95,cfg.unknown_threshold+.06)
+            cutoff = min(.95,self.unknown_threshold+.06)
             inside = [i for i in rejected if self.novelty[i] < cutoff]
             for i in inside:
                 self.memory.assignments[i] = f"k:{self.predictions[i]}"
@@ -173,8 +174,8 @@ class EvidenceEnv:
             return False
         return kind in ACTIONS
 
-    def _make(self,kind,i,j=None,factor=None,suggested=0.):
-        label = self.predictions[i] if kind == "test_counterfactual" else None
+    def _make(self,kind,i,j=None,factor=None,suggested=0.,class_id=None):
+        label = (class_id if class_id is not None else self.predictions[i]) if kind == "test_counterfactual" else None
         return Action(kind,i,j,factor,label,self._cost(kind),suggested)
 
     def get_candidate_actions(self):

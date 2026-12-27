@@ -30,7 +30,7 @@ from aea.utils.io import write_json
 from aea.utils.logging import provenance
 from aea.utils.seed import seed_everything
 from .leakage_check import verify_split
-from .metrics import evaluate_predictions
+from .metrics import detection_metrics, evaluate_predictions
 
 LOGGER = logging.getLogger(__name__)
 METHODS = ("hypercasr","gcd","prism","agcd","stitched","fixed","aea")
@@ -52,6 +52,7 @@ class Prepared:
     names: dict
     attributes: dict
     source: str
+    unknown_threshold: float | None = None
     calibration: dict | None = None
 
 
@@ -92,9 +93,8 @@ def prepare(config: Config, dataset: Dataset | None = None):
         pool_novelty = np.array([novelty[ids.index(i)] for i in dataset.unlabeled_pool])
         threshold, calibration = calibrate_threshold(
             config.model, reconstruction, z, labels, pool_novelty, seed=config.seed)
-        if calibration.get("applied"):
-            config.model.unknown_threshold = float(threshold)
-            detector = replace(detector, threshold=float(threshold))
+        detector = replace(detector, threshold=float(threshold))
+        calibration["effective_threshold"] = float(threshold)
         calibration["pool_size"] = int(len(dataset.unlabeled_pool))
         calibration["novelty_quantiles"] = [float(x) for x in np.quantile(pool_novelty, [0.1, 0.5, 0.9])] if len(pool_novelty) else []
         LOGGER.info("Calibration mode=%s selected=%s threshold=%.4f", calibration.get("requested_mode"),
@@ -104,7 +104,8 @@ def prepare(config: Config, dataset: Dataset | None = None):
     return Prepared(dataset,encoder,detector,by_id,dict(zip(ids,map(int,pred))),dict(zip(ids,map(float,novelty))),
                     dict(zip(ids,probabilities)),refs,samples,SpectralLibrary(config.data.spectral_library,dataset.scene.wavelengths),
                     KnowledgeBase(config.data.knowledge_base),_read_mapping(config.data.class_names),
-                    _read_mapping(config.data.expert_attributes),scene_identity(config),calibration)
+                    _read_mapping(config.data.expert_attributes),scene_identity(config),
+                    float(threshold), calibration)
 
 
 def make_env(config, prepared, client, method="aea", reward=None):
@@ -114,12 +115,14 @@ def make_env(config, prepared, client, method="aea", reward=None):
     tools = EvidenceTools(scene,d.training_ids,prepared.features,prepared.references,prepared.samples,
                           prepared.library,prepared.knowledge,config.agent.costs["tool"])
     oracle = SimulatedExpert(d.oracle_truth,config.agent.budget,config.agent.costs,d.training_ids,prepared.names,
-                             prepared.attributes,config.agent.charge_unavailable_attribute)
+                             prepared.attributes,config.agent.charge_unavailable_attribute,
+                             config.agent.charge_unavailable_answers,config.agent.max_empty_expert_queries)
     known_names = {i:prepared.names.get(i,f"class_{i:02}") for i in d.known_classes}
+    threshold = prepared.unknown_threshold if prepared.unknown_threshold is not None else config.model.unknown_threshold
     return EvidenceEnv(config,initial_labels=d.known_labeled,pool=d.unlabeled_pool,features=prepared.features,
                        known_predictions=prepared.predictions,novelty=prepared.novelty,
                        probabilities=prepared.probabilities,tools=tools,expert=oracle,client=client,
-                       known_names=known_names,method=method,reward=reward)
+                       known_names=known_names,method=method,reward=reward,unknown_threshold=threshold)
 
 
 def _infer(env, prepared):
@@ -128,18 +131,20 @@ def _infer(env, prepared):
     label, novelty, _ = prepared.detector.inspect(z)
     novel_keys = sorted(key for key in env.prototypes if key.startswith(("u:","e:")))
     prototypes = np.stack([env.prototypes[key][0] for key in novel_keys]) if novel_keys else None
-    predictions, evidence = {}, {}
+    predictions, evidence, novelty_by_id = {}, {}, {}
+    threshold = env.unknown_threshold
     for at,i in enumerate(d.test):
-        key = f"k:{label[at]}" if novelty[at] < env.config.model.unknown_threshold else "?"
-        if novelty[at] >= env.config.model.unknown_threshold and prototypes is not None:
+        key = f"k:{label[at]}" if novelty[at] < threshold else "?"
+        if novelty[at] >= threshold and prototypes is not None:
             distances = np.linalg.norm(prototypes-z[at],axis=1)
             nearest = int(distances.argmin())
             if distances[nearest] <= env.config.model.cluster_radius*1.7:
                 key = novel_keys[nearest]
         predictions[i] = key
+        novelty_by_id[i] = float(novelty[at])
         evidence[i] = (env.memory.entries[key].evidence_source if key in env.memory.entries else
                        ["known_class_reconstruction"] if key.startswith("k:") else [])
-    return predictions,evidence
+    return predictions,evidence,novelty_by_id
 
 
 class FixedEvidencePolicy:
@@ -185,19 +190,24 @@ def execute_run(config: Config, directory, method="aea", prepared=None, checkpoi
         policy = policies[config.agent.policy]()
     with threadpool_limits(limits=1):
         summary = run_episode(env,policy,output)
-        predictions, traceability = _infer(env,prepared)
+        predictions, traceability, test_novelty = _infer(env,prepared)
     guesses = {}
     for key,entry in env.memory.entries.items():
         guesses[key] = list(dict.fromkeys([name for name in [entry.candidate_name,*(
                          name for region,value in env.memory.assignments.items() if value == key
                          for name in env.memory.candidates.get(region,[]))] if name]))
     dataset = prepared.dataset
+    prototype_keys = list(env.prototypes)
     metrics = evaluate_predictions(dataset.test_truth,predictions,dataset.known_classes,
-                                   predicted_k=sum(key.startswith(("e:","u:")) for key in env.prototypes),
+                                   predicted_k=sum(key.startswith(("e:","u:")) for key in prototype_keys),
                                    names=prepared.names,suggestions=guesses,diagnostic_tags=dataset.diagnostic_tags,
                                    provenance=traceability)
+    metrics["k_raw"] = len(prototype_keys)
+    metrics["k_candidate"] = sum(key.startswith("u:") for key in prototype_keys)
+    metrics["k_confirmed"] = sum(key.startswith("e:") for key in prototype_keys)
+    metrics.update(detection_metrics(dataset.test_truth, test_novelty, dataset.known_classes))
     summary.update(total_runtime_seconds=perf_counter()-start, data=config.data.name, seed=config.seed,
-                   unknown_threshold=float(config.model.unknown_threshold),
+                   unknown_threshold=float(env.unknown_threshold),
                    calibration=prepared.calibration or {},
                    available_library_spectra=len(prepared.library.entries), split_seed=config.data.seed
                    if config.data.seed is not None else config.seed)

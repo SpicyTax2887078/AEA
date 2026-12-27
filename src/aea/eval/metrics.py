@@ -3,7 +3,7 @@
 import re
 
 import numpy as np
-from sklearn.metrics import adjusted_rand_score, normalized_mutual_info_score
+from sklearn.metrics import adjusted_rand_score, average_precision_score, normalized_mutual_info_score, roc_auc_score, roc_curve
 
 from aea.perception.clustering import hungarian
 
@@ -66,3 +66,32 @@ def evaluate_predictions(truth, preds, known_classes, *, predicted_k=None, names
             "support":{"known":int(known.sum()),"unknown":int((~known).sum()),"nuisance":int(nuisance.sum()),
                        "holdout_regions":len(ids)},
             "matching_for_evaluation_only":assignments}
+
+
+def detection_metrics(truth, scores, known_classes):
+    """Threshold-free known/unknown detection metrics using test-time novelty scores.
+
+    ``scores`` maps region id -> novelty score (higher = more unknown-like).
+    The test truth is used only here, after the episode has finished.
+    """
+    ids = [i for i in sorted(truth) if i in scores]
+    if not ids:
+        return {"detection_auroc": None, "detection_auprc": None, "fpr95": None,
+                "unknown_recall_at_known_fpr_5": None}
+    y = np.array([1 if truth[i] not in known_classes else 0 for i in ids], dtype=int)
+    score = np.array([float(scores[i]) for i in ids], dtype=float)
+    if len(set(y.tolist())) < 2:
+        return {"detection_auroc": None, "detection_auprc": None, "fpr95": None,
+                "unknown_recall_at_known_fpr_5": None}
+    fpr, tpr, _ = roc_curve(y, score)
+    # FPR at 95% TPR (lower is better); use the first crossing point.
+    idx = np.flatnonzero(tpr >= 0.95)
+    fpr95 = float(fpr[idx[0]]) if len(idx) else None
+    idx5 = np.flatnonzero(fpr <= 0.05)
+    recall_at_fpr5 = float(tpr[idx5[-1]]) if len(idx5) else None
+    return {
+        "detection_auroc": float(roc_auc_score(y, score)),
+        "detection_auprc": float(average_precision_score(y, score)),
+        "fpr95": fpr95,
+        "unknown_recall_at_known_fpr_5": recall_at_fpr5,
+    }
